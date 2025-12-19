@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>LoveChat Public</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getFirestore, collection, addDoc, query, where, onSnapshot, serverTimestamp, doc, setDoc, getDoc, updateDoc, arrayUnion } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+        // 🔥 TERA FIREBASE CONFIG
+        const firebaseConfig = {
+            apiKey: "AIzaSyDrpBuFqUsMc4IMk-yi0dKe_Pit5TyC-po",
+            authDomain: "studio-795558080-d46b5.firebaseapp.com",
+            projectId: "studio-795558080-d46b5",
+            storageBucket: "studio-795558080-d46b5.firebasestorage.app",
+            messagingSenderId: "800549140426",
+            appId: "1:800549140426:web:837784e8c5a7287772c133"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        window.db = getFirestore(app);
+        window.fb = { collection, addDoc, query, where, onSnapshot, serverTimestamp, doc, setDoc, getDoc, updateDoc, arrayUnion };
+    </script>
+    
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap" rel="stylesheet">
+
+    <style>
+        body { font-family: 'Outfit', sans-serif; background: #fff0f3; overflow: hidden; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .msg-enter { animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        @keyframes popIn { from { opacity: 0; transform: scale(0.9) translateY(10px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+        .recording-pulse { animation: pulseRed 1.5s infinite; }
+        @keyframes pulseRed { 0% { box-shadow: 0 0 0 0 rgba(255, 0, 0, 0.7); } 70% { box-shadow: 0 0 0 10px rgba(255, 0, 0, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 0, 0, 0); } }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // --- CONFIGURATION FOR FRESH START ---
+        // Humne naam change kar diye hain taaki purana data mix na ho
+        const COLLECTIONS = {
+            MESSAGES: "messages_public_v1",
+            ROOMS: "rooms_public_v1",
+            ONLINE: "online_public_v1"
+        };
+
+        // --- UTILS ---
+        const formatDate = (timestamp) => {
+            if (!timestamp) return "";
+            const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp.seconds * 1000);
+            const today = new Date();
+            const yesterday = new Date(today);
+            yesterday.setDate(yesterday.getDate() - 1);
+            if (date.toDateString() === today.toDateString()) return "Today";
+            if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+            return date.toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
+        };
+
+        const formatTime = (timestamp) => {
+            if (!timestamp) return "";
+            const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp.seconds * 1000);
+            return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        };
+
+        const compressImage = (file) => {
+            return new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(file);
+                reader.onload = (event) => {
+                    const img = new Image();
+                    img.src = event.target.result;
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        const MAX_WIDTH = 600; 
+                        const scaleSize = MAX_WIDTH / img.width;
+                        canvas.width = MAX_WIDTH;
+                        canvas.height = img.height * scaleSize;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        resolve(canvas.toDataURL('image/jpeg', 0.6)); 
+                    };
+                };
+            });
+        };
+
+        // --- LOGIN PAGE ---
+        const Login = ({ onJoin }) => {
+            const [name, setName] = useState("");
+            const [room, setRoom] = useState("");
+            const [pass, setPass] = useState("");
+            const [loading, setLoading] = useState(false);
+            const [error, setError] = useState("");
+
+            const handleJoin = async () => {
+                if (!name || !room || !pass) return setError("Please fill all fields!");
+                setLoading(true);
+                setError("");
+                try {
+                    const roomRef = window.fb.doc(window.db, COLLECTIONS.ROOMS, room);
+                    const roomSnap = await window.fb.getDoc(roomRef);
+                    if (roomSnap.exists()) {
+                        if (roomSnap.data().password !== pass) {
+                            setLoading(false);
+                            return setError("Wrong Password! 🚫");
+                        }
+                    } else {
+                        await window.fb.setDoc(roomRef, { password: pass, createdAt: window.fb.serverTimestamp() });
+                    }
+                    onJoin({ name, room });
+                } catch(e) {
+                    setError("Connection Error.");
+                    setLoading(false);
+                }
+            };
+
+            return (
+                <div className="h-screen w-full flex items-center justify-center p-6 bg-gradient-to-br from-pink-100 to-rose-200">
+                    <div className="bg-white/90 backdrop-blur-xl p-8 rounded-3xl shadow-xl w-full max-w-sm">
+                        <div className="text-center mb-6">
+                            <h1 className="text-3xl font-bold text-gray-800">LoveChat ❤️</h1>
+                            <p className="text-gray-500 text-xs mt-1">Official Public Version</p>
+                        </div>
+                        <div className="space-y-3">
+                            <input value={name} onChange={e=>setName(e.target.value)} placeholder="Name" className="w-full p-3 bg-gray-50 rounded-xl outline-none focus:ring-2 focus:ring-pink-400" />
+                            <input value={room} onChange={e=>setRoom(e.target.value)} placeholder="Room Code" className="w-full p-3 bg-gray-50 rounded-xl outline-none focus:ring-2 focus:ring-pink-400" />
+                            <input value={pass} onChange={e=>setPass(e.target.value)} type="password" placeholder="Password" className="w-full p-3 bg-gray-50 rounded-xl outline-none focus:ring-2 focus:ring-pink-400" />
+                            {error && <p className="text-red-500 text-center text-xs font-bold">{error}</p>}
+                            <button onClick={handleJoin} disabled={loading} className="w-full bg-pink-500 text-white p-3 rounded-xl font-bold shadow-lg active:scale-95 transition-all">
+                                {loading ? "Connecting..." : "Enter Room"}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- CHAT PAGE ---
+        const Chat = ({ user, onLogout }) => {
+            const [messages, setMessages] = useState([]);
+            const [text, setText] = useState("");
+            const [isRecording, setIsRecording] = useState(false);
+            const [mediaRecorder, setMediaRecorder] = useState(null);
+            
+            const [typingUsers, setTypingUsers] = useState([]);
+            const [onlineUsersList, setOnlineUsersList] = useState([user.name]);
+            const [replyTo, setReplyTo] = useState(null);
+            const [showScrollBtn, setShowScrollBtn] = useState(false);
+            const [unread, setUnread] = useState(0);
+            
+            const bottomRef = useRef();
+            const scrollAreaRef = useRef();
+
+            // MESSAGES (Using New Collection)
+            useEffect(() => {
+                const q = window.fb.query(window.fb.collection(window.db, COLLECTIONS.MESSAGES), window.fb.where("room", "==", user.room));
+                const unsub = window.fb.onSnapshot(q, (snap) => {
+                    let msgs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+                    msgs.sort((a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0));
+                    setMessages(msgs);
+                    if (scrollAreaRef.current && (scrollAreaRef.current.scrollTop + scrollAreaRef.current.clientHeight >= scrollAreaRef.current.scrollHeight - 150)) {
+                        setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 100);
+                        setUnread(0);
+                    } else {
+                        setUnread(prev => prev + 1);
+                        setShowScrollBtn(true);
+                    }
+                });
+                return unsub;
+            }, [user.room]);
+
+            // ONLINE STATUS (Using New Collection)
+            useEffect(() => {
+                const updateStatus = () => {
+                    window.fb.setDoc(window.fb.doc(window.db, `${COLLECTIONS.ROOMS}/${user.room}/${COLLECTIONS.ONLINE}/${user.name}`), {
+                        lastSeen: window.fb.serverTimestamp(),
+                        typing: text.length > 0,
+                        name: user.name
+                    });
+                };
+                updateStatus();
+                const interval = setInterval(updateStatus, 3000);
+                const unsub = window.fb.onSnapshot(window.fb.collection(window.db, `${COLLECTIONS.ROOMS}/${user.room}/${COLLECTIONS.ONLINE}`), (snap) => {
+                    const now = Date.now() / 1000;
+                    const active = [];
+                    const typers = [];
+                    snap.docs.forEach(d => {
+                        const data = d.data();
+                        let isOnline = false;
+                        if (d.metadata.hasPendingWrites || (data.lastSeen && now - data.lastSeen.seconds < 30)) { 
+                            isOnline = true;
+                        }
+                        if (isOnline) {
+                            const uName = data.name || d.id;
+                            active.push(uName);
+                            if (data.typing && uName !== user.name) typers.push(uName);
+                        }
+                    });
+                    if (!active.includes(user.name)) active.push(user.name);
+                    setOnlineUsersList(active);
+                    setTypingUsers(typers);
+                });
+                return () => { clearInterval(interval); unsub(); };
+            }, [user.room, user.name, text]);
+
+            // SEEN LOGIC
+            useEffect(() => {
+                const observer = new IntersectionObserver((entries) => {
+                    entries.forEach(entry => {
+                        if (entry.isIntersecting) {
+                            const msgId = entry.target.dataset.id;
+                            const msg = messages.find(m => m.id === msgId);
+                            if (msg && msg.sender !== user.name && (!msg.seenBy || !msg.seenBy.includes(user.name))) {
+                                window.fb.updateDoc(window.fb.doc(window.db, COLLECTIONS.MESSAGES, msgId), {
+                                    seenBy: window.fb.arrayUnion(user.name)
+                                });
+                            }
+                        }
+                    });
+                }, { threshold: 0.5 });
+                document.querySelectorAll('.msg-item').forEach(el => observer.observe(el));
+                return () => observer.disconnect();
+            }, [messages]);
+
+            const scrollToBottom = () => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); setUnread(0); setShowScrollBtn(false); };
+            const handleScroll = (e) => {
+                const { scrollTop, scrollHeight, clientHeight } = e.target;
+                if (scrollHeight - scrollTop - clientHeight < 150) { setShowScrollBtn(false); setUnread(0); }
+                else setShowScrollBtn(true);
+            };
+
+            const sendMessage = async (type = 'text', content = null) => {
+                if (type === 'text' && !text.trim()) return;
+                const finalContent = content || text;
+                setText(""); setReplyTo(null);
+                
+                try {
+                    await window.fb.addDoc(window.fb.collection(window.db, COLLECTIONS.MESSAGES), {
+                        sender: user.name, room: user.room, 
+                        content: finalContent, type: type,
+                        createdAt: window.fb.serverTimestamp(), replyTo: replyTo || null, seenBy: []
+                    });
+                } catch(e) {
+                    alert("Message error.");
+                }
+            };
+
+            const handlePhoto = async (e) => {
+                const file = e.target.files[0];
+                if (file) {
+                    const compressed = await compressImage(file);
+                    sendMessage('image', compressed);
+                }
+            };
+
+            const startRecording = async () => {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    const recorder = new MediaRecorder(stream);
+                    const chunks = [];
+                    recorder.ondataavailable = e => chunks.push(e.data);
+                    recorder.onstop = () => {
+                        const blob = new Blob(chunks, { type: 'audio/webm' });
+                        const reader = new FileReader();
+                        reader.readAsDataURL(blob);
+                        reader.onloadend = () => {
+                            sendMessage('audio', reader.result);
+                        };
+                    };
+                    recorder.start();
+                    setMediaRecorder(recorder);
+                    setIsRecording(true);
+                } catch (e) {
+                    alert("Mic permission denied!");
+                }
+            };
+
+            const stopRecording = () => {
+                if (mediaRecorder) {
+                    mediaRecorder.stop();
+                    setIsRecording(false);
+                    setMediaRecorder(null);
+                }
+            };
+
+            const groupedMessages = messages.reduce((groups, msg) => {
+                const date = formatDate(msg.createdAt);
+                if (!groups[date]) groups[date] = [];
+                groups[date].push(msg);
+                return groups;
+            }, {});
+
+            const displayOnline = onlineUsersList.length > 0 ? onlineUsersList.join(", ") : "Connecting...";
+
+            return (
+                <div className="flex flex-col h-screen bg-gray-50">
+                    {/* HEADER */}
+                    <div className="bg-white/90 backdrop-blur p-3 shadow-sm flex justify-between items-center sticky top-0 z-20 border-b">
+                        <div className="flex items-center gap-3">
+                            <div className="relative">
+                                <div className="w-10 h-10 rounded-full bg-gradient-to-r from-pink-500 to-rose-500 flex items-center justify-center text-white font-bold text-lg shadow-sm">
+                                    {user.room.substring(0,2)}
+                                </div>
+                                <div className={`absolute bottom-0 right-0 w-3 h-3 border-2 border-white rounded-full ${onlineUsersList.length > 0 ? 'bg-green-500' : 'bg-gray-400'}`}></div>
+                            </div>
+                            <div>
+                                <h2 className="font-bold text-gray-800 leading-tight">Room {user.room}</h2>
+                                <p className="text-xs text-pink-500 font-medium h-4 truncate max-w-[200px]">
+                                    {typingUsers.length > 0 ? <span className="animate-pulse">{typingUsers.join(", ")} typing...</span> : `Online: ${displayOnline}`}
+                                </p>
+                            </div>
+                        </div>
+                        <button onClick={onLogout} className="w-8 h-8 rounded-full bg-gray-100 text-gray-400 hover:text-red-500 flex items-center justify-center transition-colors">
+                            <i className="fa-solid fa-power-off"></i>
+                        </button>
+                    </div>
+
+                    {/* MESSAGES */}
+                    <div className="flex-1 overflow-y-auto p-4 space-y-6" ref={scrollAreaRef} onScroll={handleScroll}>
+                        {Object.keys(groupedMessages).map((date, index) => (
+                            <div key={index}>
+                                <div className="flex justify-center mb-4 sticky top-2 z-0">
+                                    <span className="bg-white/80 backdrop-blur text-gray-400 text-[10px] px-2 py-1 rounded-md border shadow-sm">{date}</span>
+                                </div>
+                                {groupedMessages[date].map((msg) => (
+                                    <div key={msg.id} data-id={msg.id} className={`msg-item flex flex-col mb-2 msg-enter ${msg.sender === user.name ? 'items-end' : 'items-start'}`}>
+                                        <div className={`max-w-[85%] relative active:scale-95 transition-all duration-200 cursor-pointer
+                                            ${msg.sender === user.name 
+                                                ? 'bg-gradient-to-br from-pink-500 to-rose-500 text-white rounded-2xl rounded-tr-none shadow-md shadow-pink-100' 
+                                                : 'bg-white text-gray-800 rounded-2xl rounded-tl-none border border-gray-100 shadow-sm'}`}
+                                            onClick={() => setReplyTo(msg)}
+                                        >
+                                            <div className="px-3 py-2">
+                                                {msg.sender !== user.name && <p className={`text-[10px] font-bold mb-1 ${msg.sender === user.name ? 'text-pink-100' : 'text-pink-500'}`}>{msg.sender}</p>}
+                                                {msg.type === 'image' ? (
+                                                    <img src={msg.content} className="rounded-lg max-w-full h-auto mb-1 border border-white/20" alt="sent" />
+                                                ) : msg.type === 'audio' ? (
+                                                    <audio controls src={msg.content} className="max-w-[200px] h-8 mt-1 mb-1" />
+                                                ) : (
+                                                    <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.content}</p>
+                                                )}
+                                                <div className="flex items-center justify-end gap-2 mt-1 min-h-[15px]">
+                                                    <span className="text-[9px] opacity-70">{formatTime(msg.createdAt)}</span>
+                                                    {msg.sender === user.name && msg.seenBy && msg.seenBy.length > 0 && (
+                                                        <span className="text-[9px] font-bold bg-white/20 px-1 rounded text-white animate-pulse">Seen</span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        ))}
+                        <div ref={bottomRef} />
+                    </div>
+
+                    {/* SCROLL BTN */}
+                    {showScrollBtn && (
+                        <button onClick={scrollToBottom} className="absolute bottom-20 right-4 bg-white shadow-xl p-3 rounded-full w-10 h-10 flex items-center justify-center text-pink-500 animate-bounce z-20 border">
+                            <i className="fa-solid fa-arrow-down"></i>
+                        </button>
+                    )}
+
+                    {/* INPUT AREA */}
+                    <div className="bg-white p-3 border-t flex flex-col gap-2 z-20">
+                        {replyTo && (
+                            <div className="flex justify-between bg-gray-50 p-2 rounded-lg text-xs border-l-4 border-pink-500">
+                                <div><span className="text-pink-500 font-bold">Reply to {replyTo.sender}</span><p className="text-gray-500 truncate">{replyTo.type === 'text' ? replyTo.content : 'Media'}</p></div>
+                                <button onClick={() => setReplyTo(null)} className="px-2 text-gray-400"><i className="fa-solid fa-xmark"></i></button>
+                            </div>
+                        )}
+                        <div className="flex items-center gap-2">
+                            <label className="p-3 bg-gray-100 rounded-full text-gray-500 cursor-pointer hover:bg-pink-50 hover:text-pink-500">
+                                <i className="fa-solid fa-image"></i>
+                                <input type="file" className="hidden" accept="image/*" onChange={handlePhoto} />
+                            </label>
+                            {isRecording ? (
+                                <div className="flex-1 bg-red-100 text-red-500 rounded-full px-5 py-3 text-sm font-bold flex items-center justify-between recording-pulse">
+                                    <span>Recording...</span>
+                                    <button onClick={stopRecording}><i className="fa-solid fa-stop"></i></button>
+                                </div>
+                            ) : (
+                                <input className="flex-1 bg-gray-100 rounded-full px-5 py-3 outline-none focus:ring-2 focus:ring-pink-200 transition-all text-sm" placeholder="Type..." value={text} onChange={e => setText(e.target.value)} onKeyPress={e => e.key === 'Enter' && sendMessage()} />
+                            )}
+                            {text.trim() ? (
+                                <button onClick={() => sendMessage()} className="p-3 rounded-full w-12 h-12 bg-pink-500 text-white shadow-lg flex items-center justify-center">
+                                    <i className="fa-solid fa-paper-plane"></i>
+                                </button>
+                            ) : (
+                                !isRecording && (
+                                    <button onClick={startRecording} className="p-3 rounded-full w-12 h-12 bg-gray-200 text-gray-600 hover:bg-red-500 hover:text-white transition-colors flex items-center justify-center">
+                                        <i className="fa-solid fa-microphone"></i>
+                                    </button>
+                                )
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const App = () => {
+            const [user, setUser] = useState(JSON.parse(localStorage.getItem("chatUser")) || null);
+            const handleJoin = (u) => { setUser(u); localStorage.setItem("chatUser", JSON.stringify(u)); };
+            const handleLogout = () => { localStorage.removeItem("chatUser"); setUser(null); };
+            return user ? <Chat user={user} onLogout={handleLogout} /> : <Login onJoin={handleJoin} />;
+        };
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
